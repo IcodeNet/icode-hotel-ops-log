@@ -1,0 +1,58 @@
+# The maintenance service as a project of its own, as it lives in the customer's repository: what it needs to run,
+# what its checks need, and the settings of each tool. uv.lock pins every package; `uv sync --locked` installs them.
+[project]
+name = "acme-maintenance-service"
+version = "0.6.8"
+description = "The acme-hotels maintenance log: reports in, jobs out, for the Acme Riverside Hotel."
+requires-python = ">=3.12"
+dependencies = [
+  "aiosqlite==0.22.1",
+  "alembic==1.20.1",
+  "fastapi==0.168.5",
+  "greenlet==3.5.6",
+  "httpx==0.29.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "sqlalchemy==2.1.10",
+  "structlog==26.1.0",
+  "tenacity==9.2.1",
+  "tzdata==2026.6",
+  "uvicorn==0.58.0",
+]
+
+[dependency-groups]
+# Only for the checks: `uv sync` installs them too, and a production install leaves them out with --no-dev.
+dev = [
+  "mypy==2.5.0",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "pyyaml==6.0.5",
+  "ruff==0.17.8",
+]
+
+[tool.uv]
+# A service, not a library: uv installs its dependencies and never builds the folder as a package.
+package = false
+
+[tool.mypy]
+strict = true
+# Pydantic ships a mypy plugin that understands its models.
+plugins = ["pydantic.mypy"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.coverage.run]
+# Measure branches as well as lines (step 3.4).
+branch = true
+# SQLAlchemy's async mode runs its own code in greenlets, small threads of its own that switch back and forth with
+# ours. Without this, coverage loses track of our code after each switch, and reports run lines as missed.
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+# The demo and the command line at the end of main.py are run by hand, not by the tests.
+exclude_also = ['if __name__ == "__main__"', "elif __name__ == .__main__.:", "async def demo"]
