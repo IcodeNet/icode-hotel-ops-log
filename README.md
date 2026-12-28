@@ -79,7 +79,7 @@ A review of this repository found cases that the course's data never reaches. Th
 - The rota system's address is `https://`, so its key never travels in clear text.
 - A `Retry-After` date with a year too large for Python is no usable header, instead of an error.
 - A rate-limit wait that wakes after the retries' deadline does not start the call.
-- HANDOVER.md says that a repeated report also answers 201 Created, that `/ready` reads only the `jobs` table, what moving to PostgreSQL needs in code, and how jobs from before migration 0004 show in the summary and history.
+- HANDOVER.md says that a repeated report also answers 201 Created, that `/ready` reads only the `jobs` table, what moving to PostgreSQL needs in code, how jobs from before migration 0004 show in the summary and history, and three limits found in review and not fixed: the readiness check under a held lock, the rota spacing when calls wake late, and versions after a downgrade and upgrade.
 
 ## Where it fits
 
