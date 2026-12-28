@@ -72,7 +72,7 @@ No test reaches the network. The rota system is played by a fake behind the real
 
 ## Changes since the course
 
-A review of this repository found cases that the course's data never reaches. This repository fixes them, with a test for each in [`test_upgrade.py`](test_upgrade.py):
+A review of this repository found cases that the course's data never reaches. This repository fixes them, with a test for each in [`test_upgrade.py`](test_upgrade.py). [Course 1](https://github.com/IcodeNet/icode-course-fde-python) has the same fixes, each tested in the step it belongs to, so this list says what the review added, not where the code and the course differ:
 
 - A job finished before [migration 0004](migrations/versions/0004_versions_and_history.py) (the one that gives each job a version number and a history of its changes) has no finishing event. The daily summary counts it in neither "done" nor "still open", rather than as still open for ever.
 - A job id whose number is too large for SQLite (above 2^63 - 1), or too long for Python to read as a number, names no job, so the answer is 404 Not Found, not a 500.
