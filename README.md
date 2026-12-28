@@ -24,7 +24,8 @@ This is the capstone of [course 1, Production Python for AI engineers](https://g
 | [`migrations/`](migrations) | The four Alembic migrations that build the tables, in order |
 | [`HANDOVER.md`](HANDOVER.md) | The handover note for the team that runs the service: every endpoint and status, how to run, configure and operate it, how to change its tables, and its known limits |
 | [`test_main.py`](test_main.py), [`test_service.py`](test_service.py) | The tests of step 6.8 (the pre-flight check, the CI workflow, and the handover note checked against the code), and the service's own tests of the API of Modules 5 and 6, end to end, in memory |
-| [`test_upgrade.py`](test_upgrade.py) | Tests of the changes since the course, below |
+| [`test_upgrade.py`](test_upgrade.py) | Tests of the changes since the course, below, and of a few rules an independent review found untested |
+| [`test_summary.py`](test_summary.py) | Course step 6.7's tests of the daily summary, carried in after review |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every check on every push and pull request |
 
 ## Run it
@@ -34,7 +35,7 @@ You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
 ```sh
 git clone https://github.com/IcodeNet/icode-hotel-ops-log.git
 cd icode-hotel-ops-log
-uv sync                      # installs exactly what uv.lock pins, into .venv
+uv sync --locked             # installs exactly what uv.lock pins, into .venv
 uv run python main.py        # a demonstration in memory: a report sent twice, an assignment, and a second assignment on an old version
 ```
 
@@ -64,21 +65,22 @@ uv run ruff format --check .
 uv run mypy main.py                                          # types, in strict mode
 ACME_DATABASE_URL=sqlite+aiosqlite:///ci.db uv run alembic upgrade head
 ACME_DATABASE_URL=sqlite+aiosqlite:///ci.db uv run alembic check       # the migrations build the tables the models describe
-uv run pytest --cov=main --cov=web --cov-fail-under=85       # 71 tests, with a coverage floor
+uv run pytest --cov=main --cov=web --cov-fail-under=85       # every test, with a coverage floor
 ```
 
 No test reaches the network. The rota system is played by a fake behind the real client (`httpx.MockTransport`), and every test database is a file in pytest's temporary folder. Some tests read [HANDOVER.md](HANDOVER.md) and the CI workflow and check them against the code, so the handover cannot fall behind it.
 
 ## Changes since the course
 
-A review of this repository found cases that the course's data never reaches. This repository fixes them, with a test for each in [`test_upgrade.py`](test_upgrade.py) where one can be written offline:
+A review of this repository found cases that the course's data never reaches. This repository fixes them, with a test for each in [`test_upgrade.py`](test_upgrade.py):
 
-- A job finished before migration 0004 has no finishing event. The daily summary no longer counts it as still open for ever: it is left out of both "done" and "still open".
+- A job finished before [migration 0004](migrations/versions/0004_versions_and_history.py) (the one that gives each job a version number and a history of its changes) has no finishing event. The daily summary counts it in neither "done" nor "still open", rather than as still open for ever.
 - A job id whose number is too large for SQLite (above 2^63 - 1), or too long for Python to read as a number, names no job, so the answer is 404 Not Found, not a 500.
-- Every accepted move writes the job's row, even when nothing in it changes (the same engineer assigned again), so the version check always runs. This closes a race between two requests that no offline test can time, so it has no test of its own.
+- Every accepted move writes the job's row, even when nothing in it changes (the same engineer assigned again), so the version check always runs. A test makes the race happen offline: another change is committed between this request's read and its write, and the request gets 409 Conflict (`test_the_same_engineer_assigned_again_loses_to_a_change_made_after_the_read`).
 - The rota system's address is `https://`, so its key never travels in clear text.
 - A `Retry-After` date with a year too large for Python is no usable header, instead of an error.
 - A rate-limit wait that wakes after the retries' deadline does not start the call.
+- CI pins uv 0.14.0, the release the course installs, so `uv sync --locked` reads uv.lock as it was written.
 - HANDOVER.md says that a repeated report also answers 201 Created, that `/ready` reads only the `jobs` table, what moving to PostgreSQL needs in code, how jobs from before migration 0004 show in the summary and history, and three limits found in review and not fixed: the readiness check under a held lock, the rota spacing when calls wake late, and versions after a downgrade and upgrade.
 
 ## Where it fits
