@@ -47,6 +47,7 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.pool import ConnectionPoolEntry
 from sqlalchemy.types import TypeDecorator
@@ -197,9 +198,15 @@ def job_id(number: int) -> str:
     return f"job-{number:04d}"
 
 
+# The largest whole number SQLite stores. A job id whose number is larger names no job, and is never sent to SQLite.
+LARGEST_NUMBER = 2**63 - 1
+
+
 def job_number(job_id: str) -> int:
-    """The number in a job id that matches JOB_ID: 1 for job-0001."""
-    return int(job_id.removeprefix("job-"))
+    """The number in a job id that matches JOB_ID: 1 for job-0001, and 0, which no job has, for a number too large for
+    SQLite, so that the answer is 404 Not Found and never a 500."""
+    number = int(job_id.removeprefix("job-"))
+    return number if number <= LARGEST_NUMBER else 0
 
 
 def as_job(record: JobRecord) -> Job:
@@ -403,6 +410,9 @@ async def move_job(session: AsyncSession, job_id: str, move: Move, role: Role, n
             before = as_status(record.status)
             check_move(before, move.status, role)
             record.status = move.status
+            # Always write the row, even when nothing in it changes (the same engineer assigned again), so that the
+            # version check runs on every accepted move and two managers can never both succeed.
+            flag_modified(record, "status")
             if move.status == "assigned":
                 record.assigned_to = move.engineer
             elif move.status == "reported":
@@ -494,7 +504,8 @@ async def daily_summary(session: AsyncSession, day: date) -> Summary:
     - reported: the jobs reported from its start (included) to its end (left out), oldest first;
     - done: the jobs whose "done" event falls in the same window, oldest first;
     - still_open: the jobs reported before its end and not done before its end, by place_in_queue, oldest first
-      within a place, so the morning's duty manager sees what the night left.
+      within a place, so the morning's duty manager sees what the night left. A job finished before migration 0004
+      (status "done", and no "done" event) has no known finishing time, and is left out of both lists.
 
     Query in UTC: the jobs reported before the end, by number, and the "done" events before the end, from the audit
     trail. Show every time with in_hotel_time.
@@ -505,6 +516,9 @@ async def daily_summary(session: AsyncSession, day: date) -> Summary:
     )
     finished = select(JobEvent.job_number, JobEvent.at).where(JobEvent.to_status == "done", JobEvent.at < ends)
     done_at = {number: at for number, at in await session.execute(finished)}
+    # A job finished before migration 0004 has status "done" and no "done" event: when it finished is not known, so it
+    # is in neither "done" nor "still_open", rather than counted as open for ever.
+    ever_done = set(await session.scalars(select(JobEvent.job_number).where(JobEvent.to_status == "done")))
 
     def entry(record: JobRecord) -> SummaryJob:
         finished_at = done_at.get(record.number)
@@ -520,7 +534,11 @@ async def daily_summary(session: AsyncSession, day: date) -> Summary:
         )
 
     jobs = [entry(record) for record in records]
-    still_open = [job for job, record in zip(jobs, records, strict=True) if record.number not in done_at]
+    still_open = [
+        job
+        for job, record in zip(jobs, records, strict=True)
+        if record.number not in done_at and not (record.status == "done" and record.number not in ever_done)
+    ]
     return Summary(
         day=day,
         starts=in_hotel_time(starts),

@@ -16,8 +16,8 @@ uv run python main.py check                          # the pre-flight check
 
 ## Rules
 
-- The layout is the one course 1's step 6.8 gives the service in its own repository. A fix that also applies to the
-  course's solution goes to the course too, so the two stay in step.
+- The layout is the one course 1's step 6.8 gives the service in its own repository. README.md's "Changes since the
+  course" lists every way the code differs from the course's solution; tests of those changes go in test_upgrade.py.
 - HANDOVER.md is checked by `test_main.py` against the code: a new endpoint, status, setting or command goes into
   HANDOVER.md in the same change.
 - Never change a table by hand or edit a migration a database has run: add a new migration, and keep

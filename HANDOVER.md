@@ -22,7 +22,7 @@ Every endpoint except the two health checks needs a key in the `X-API-Key` heade
 
 What each answer means for a caller:
 
-- **200 OK** and **201 Created**: it worked; 201 means a new job was made.
+- **200 OK** and **201 Created**: it worked. 201 answers every accepted report, including a repeat sent with the same `Idempotency-Key`, which gets the job already made and makes no new one: compare the job's id, not the status, to tell a repeat.
 - **401 Unauthorized**: the key is missing or wrong. The words are the same for both, on purpose.
 - **403 Forbidden**: the key is right, and its role may not do this, such as staff assigning a job.
 - **404 Not Found**: no job has this id.
@@ -66,7 +66,7 @@ To change a key, set the new value and restart the service; callers with the old
 
 ## Operate it
 
-- **Health checks.** Point the platform's liveness probe at `/health` and its readiness probe at `/ready`. `/health` answers 200 OK while the process runs. `/ready` answers 503 Service Unavailable before start-up is done and whenever the database cannot be read within one second: when the file cannot be opened, a table is missing, or another program holds a lock on it. A `/ready` that stays at 503 while `/health` is fine points at the database.
+- **Health checks.** Point the platform's liveness probe at `/health` and its readiness probe at `/ready`. `/health` answers 200 OK while the process runs. `/ready` answers 503 Service Unavailable before start-up is done and whenever the database cannot be read within one second: when the file cannot be opened, a table is missing, or another program holds a lock on it. A `/ready` that stays at 503 while `/health` is fine points at the database. `/ready` reads the `jobs` table only: a missing `job_events` table, for example, still answers 200 while history requests and changes to jobs fail, so `python main.py check` is the full check of the tables.
 - **Before a start.** `python main.py check` says what is wrong with the database before the service starts, in words: it cannot be opened, it is behind the code's newest migration, or its tables differ from the models.
 - **Logs.** The service writes one JSON object per line on standard output: one `request` line per request, with the method, the route, the status and the time taken in milliseconds, and lines such as `job_reported`, `job_moved`, `report_repeated`, `database_failed` and `rota_failed`. The lines never hold an issue's text, an engineer's name, a key or a query string. uvicorn's own error lines for a 500 can hold an error's message, so keep them in a store with tight access.
 - **Finding one request.** Every answer carries `X-Request-ID`. When someone reports a problem, ask for that id: every log line of that request has it. A caller may send its own plain id, and the service keeps it.
@@ -84,10 +84,11 @@ The tables come from the migrations in `migrations/versions/`, applied in order 
 
 ## Known limits
 
-- One copy of the service, on one machine: SQLite lets one writer in at a time and lives in one file. More copies, or a busier hotel, need a database server such as PostgreSQL; SQLAlchemy and the migrations carry over, with a new `ACME_DATABASE_URL` and a driver.
+- One copy of the service, on one machine: SQLite lets one writer in at a time and lives in one file. More copies, or a busier hotel, need a database server such as PostgreSQL. SQLAlchemy and the migrations carry over, with a new `ACME_DATABASE_URL` and a driver, and one code change: `make_engine` runs SQLite's `PRAGMA foreign_keys=ON` on every connection, which PostgreSQL does not understand and does not need, so it must run only for SQLite.
 - A key says which role a caller has, not which person: anyone with the staff key can finish any job. Signing in each person, with OAuth 2.0 tokens, is the next step.
 - Idempotency keys are kept with their jobs for ever; a busier service would forget them after a day or so.
 - A report repeated with its key gets the job as it is now, not the first answer itself: a repeat after the duty manager has assigned the job shows it assigned. The IETF draft on the header keeps the first answer.
 - A report's fingerprint covers every field of the report. A release that adds a field with a default changes every fingerprint, so a retry sent across that release is refused with 422 Unprocessable Content as a reused key.
 - The summary reads every job reported before the day's end, which is fine for a few thousand jobs and slow for millions.
+- A database upgraded to migration 0004 from an older one has no history for the jobs it already held: their history is empty, and a job finished before the upgrade has no finishing time. The daily summary leaves such a job out of both "done" and "still open", rather than guess when it finished; a job still open at the upgrade stays in "still open" as before.
 - Reports come from the tablet app's form. A free-text or voice report turned into a job by a language model is the work of the next course, [Calling frontier models in production](https://github.com/IcodeNet/icode-course-fde-models).

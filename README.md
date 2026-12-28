@@ -24,6 +24,7 @@ This is the capstone of [course 1, Production Python for AI engineers](https://g
 | [`migrations/`](migrations) | The four Alembic migrations that build the tables, in order |
 | [`HANDOVER.md`](HANDOVER.md) | The handover note for the team that runs the service: every endpoint and status, how to run, configure and operate it, how to change its tables, and its known limits |
 | [`test_main.py`](test_main.py), [`test_service.py`](test_service.py) | The tests of step 6.8 (the pre-flight check, the CI workflow, and the handover note checked against the code), and the service's own tests of the API of Modules 5 and 6, end to end, in memory |
+| [`test_upgrade.py`](test_upgrade.py) | Tests of the changes since the course, below |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every check on every push and pull request |
 
 ## Run it
@@ -63,10 +64,22 @@ uv run ruff format --check .
 uv run mypy main.py                                          # types, in strict mode
 ACME_DATABASE_URL=sqlite+aiosqlite:///ci.db uv run alembic upgrade head
 ACME_DATABASE_URL=sqlite+aiosqlite:///ci.db uv run alembic check       # the migrations build the tables the models describe
-uv run pytest --cov=main --cov=web --cov-fail-under=85       # 66 tests, with a coverage floor
+uv run pytest --cov=main --cov=web --cov-fail-under=85       # 71 tests, with a coverage floor
 ```
 
 No test reaches the network. The rota system is played by a fake behind the real client (`httpx.MockTransport`), and every test database is a file in pytest's temporary folder. Some tests read [HANDOVER.md](HANDOVER.md) and the CI workflow and check them against the code, so the handover cannot fall behind it.
+
+## Changes since the course
+
+A review of this repository found cases that the course's data never reaches. This repository fixes them, with a test for each in [`test_upgrade.py`](test_upgrade.py) where one can be written offline:
+
+- A job finished before migration 0004 has no finishing event. The daily summary no longer counts it as still open for ever: it is left out of both "done" and "still open".
+- A job id whose number is too large for SQLite (above 2^63 - 1) names no job, so the answer is 404 Not Found, not a 500.
+- Every accepted move writes the job's row, even when nothing in it changes (the same engineer assigned again), so the version check always runs. This closes a race between two requests that no offline test can time, so it has no test of its own.
+- The rota system's address is `https://`, so its key never travels in clear text.
+- A `Retry-After` date with a year too large for Python is no usable header, instead of an error.
+- A rate-limit wait that wakes after the retries' deadline does not start the call.
+- HANDOVER.md says that a repeated report also answers 201 Created, that `/ready` reads only the `jobs` table, what moving to PostgreSQL needs in code, and how jobs from before migration 0004 show in the summary and history.
 
 ## Where it fits
 

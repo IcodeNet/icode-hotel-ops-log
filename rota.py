@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, SecretStr, ValidationError
 from tenacity import AsyncRetrying, RetryCallState, retry_if_exception
 
 # Where the rota system would be. Names that end in .test are reserved for testing (RFC 2606): no real computer has one.
-ROTA_URL = "http://rota.acme-hotels.test"
+ROTA_URL = "https://rota.acme-hotels.test"  # HTTPS: the key goes in every request
 # The four limits from step 4.1, in seconds.
 TIMEOUT = httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=1.0)
 # The most calls to the rota system that start each second (step 4.3), and the most in flight at once (step 4.2).
@@ -100,7 +100,8 @@ class RateLimit:
         The call's start is the later of now and next_start. Claim it at once, by moving next_start one interval on,
         before any await, so that two waiting calls never claim the same start. Then sleep until it, if it is later
         than now; when it is now, do not sleep at all. When `latest` is given and the start would be after it, claim
-        nothing, do not wait, and give False: the call must not start (the retries' deadline, below).
+        nothing, do not wait, and give False: the call must not start (the retries' deadline, below). A sleep that ends
+        after `latest` gives False too.
         """
         now = self.clock()
         start = max(now, self.next_start)
@@ -109,6 +110,9 @@ class RateLimit:
         self.next_start = start + self.interval
         if start > now:
             await self.sleep(start - now)
+            # A sleep can end late. A start after `latest` is refused here too, so no call starts past the deadline.
+            if latest is not None and self.clock() > latest:
+                return False
         return True
 
 
@@ -168,7 +172,7 @@ def retry_after_seconds(value: str | None, now: datetime) -> float | None:
         return float(value)
     try:
         when = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: a year too large for a date
         return None
     if when.tzinfo is None:
         return None
