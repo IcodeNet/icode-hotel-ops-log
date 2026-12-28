@@ -43,6 +43,7 @@ def test_a_job_number_too_large_for_sqlite_names_no_job():
     assert job_number("job-0001") == 1
     assert job_number(f"job-{2**63 - 1}") == 2**63 - 1
     assert job_number(f"job-{2**63}") == 0
+    assert job_number("job-" + "9" * 4301) == 0  # int() alone refuses more than 4,300 digits
 
 
 def test_a_retry_after_date_with_a_huge_year_is_no_usable_header():

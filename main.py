@@ -205,7 +205,11 @@ LARGEST_NUMBER = 2**63 - 1
 def job_number(job_id: str) -> int:
     """The number in a job id that matches JOB_ID: 1 for job-0001, and 0, which no job has, for a number too large for
     SQLite, so that the answer is 404 Not Found and never a 500."""
-    number = int(job_id.removeprefix("job-"))
+    digits = job_id.removeprefix("job-")
+    # More digits than the largest number has can name no job. Checked before int(), which refuses more than 4,300.
+    if len(digits.lstrip("0")) > len(str(LARGEST_NUMBER)):
+        return 0
+    number = int(digits)
     return number if number <= LARGEST_NUMBER else 0
 
 
